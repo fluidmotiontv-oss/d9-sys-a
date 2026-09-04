@@ -91,3 +91,31 @@ export interface CapacityMetrics {
   egressMbps: number;
   totalBandwidthMbps: number;
 }
+
+export type AlertCategory =
+  | 'high_latency'
+  | 'high_error_rate'
+  | 'low_cache_hit'
+  | 'queue_saturation'
+  | 'chaos_fault';
+
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+
+export interface ToastAlert {
+  id: string;
+  category: AlertCategory;
+  title: string;
+  message: string;
+  severity: AlertSeverity;
+  metricValue?: string;
+  timestamp: string;
+  createdAt: number;
+}
+
+export interface AlertThresholds {
+  maxLatencyMs: number;
+  maxErrorRate: number;
+  minCacheHitRatio: number;
+  maxQueueDepth: number;
+}
+

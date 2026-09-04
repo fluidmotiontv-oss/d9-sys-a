@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, ShieldCheck, Cpu, Play, Zap, HelpCircle } from 'lucide-react';
+import { Layers, ShieldCheck, Cpu, Play, Zap, HelpCircle, Bell, BellOff, Sliders } from 'lucide-react';
 import { Blueprint } from '../types';
 import { BLUEPRINTS } from '../data/blueprints';
 
@@ -12,6 +12,9 @@ interface HeaderProps {
   onToggleChaos: () => void;
   onTriggerAudit: () => void;
   isAuditing: boolean;
+  alertCount: number;
+  mutedCount: number;
+  onOpenAlertSettings: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,6 +26,9 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleChaos,
   onTriggerAudit,
   isAuditing,
+  alertCount,
+  mutedCount,
+  onOpenAlertSettings,
 }) => {
   return (
     <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-40 px-4 py-3">
@@ -65,6 +71,32 @@ export const Header: React.FC<HeaderProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Alert Center Trigger */}
+          <button
+            onClick={onOpenAlertSettings}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+              alertCount > 0
+                ? 'bg-amber-950/80 text-amber-300 border-amber-500/50 shadow-sm'
+                : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
+            }`}
+            title="Configure Alert Thresholds & Category Muting"
+          >
+            {mutedCount > 0 ? (
+              <BellOff className="w-3.5 h-3.5 text-amber-400" />
+            ) : (
+              <Bell className={`w-3.5 h-3.5 ${alertCount > 0 ? 'text-amber-400 animate-bounce' : 'text-slate-400'}`} />
+            )}
+            <span>Alerts</span>
+            {alertCount > 0 && (
+              <span className="bg-amber-500 text-slate-950 text-[10px] font-bold px-1.5 py-0.2 rounded-full font-mono">
+                {alertCount}
+              </span>
+            )}
+            {mutedCount > 0 && alertCount === 0 && (
+              <span className="text-[10px] text-slate-500 font-mono">({mutedCount} muted)</span>
+            )}
+          </button>
 
           {/* Quick Chaos Toggle */}
           <button

@@ -2,5 +2,7 @@
   "name": "AI System Architect & Software Studio",
   "description": "Interactive distributed system topology canvas, real-time queuing simulator, chaos engine, capacity calculator, and Gemini architectural auditor.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

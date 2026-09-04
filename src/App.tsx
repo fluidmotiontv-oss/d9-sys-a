@@ -1,12 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { SimulatorPanel } from './components/SimulatorPanel';
 import { AuditPanel } from './components/AuditPanel';
 import { CodeWorkbench } from './components/CodeWorkbench';
 import { CapacityCalculator } from './components/CapacityCalculator';
+import { ToastNotificationSystem } from './components/ToastNotificationSystem';
 import { BLUEPRINTS } from './data/blueprints';
-import { Blueprint, TopologyNode, TopologyConnection, TelemetryMetric, AuditReport } from './types';
+import {
+  Blueprint,
+  TopologyNode,
+  TopologyConnection,
+  TelemetryMetric,
+  AuditReport,
+  ToastAlert,
+  AlertCategory,
+  AlertThresholds,
+} from './types';
 
 export default function App() {
   const [activeBlueprint, setActiveBlueprint] = useState<Blueprint>(BLUEPRINTS.RAG);
@@ -27,6 +37,61 @@ export default function App() {
   const [auditReport, setAuditReport] = useState<AuditReport | null>(null);
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
 
+  // Toast Notification & Alerting state
+  const [alerts, setAlerts] = useState<ToastAlert[]>([]);
+  const [isAlertSettingsOpen, setIsAlertSettingsOpen] = useState<boolean>(false);
+  const [thresholds, setThresholds] = useState<AlertThresholds>({
+    maxLatencyMs: 140,
+    maxErrorRate: 1.0,
+    minCacheHitRatio: 70.0,
+    maxQueueDepth: 45,
+  });
+  const [mutedCategories, setMutedCategories] = useState<Record<AlertCategory, boolean>>({
+    high_latency: false,
+    high_error_rate: false,
+    low_cache_hit: false,
+    queue_saturation: false,
+    chaos_fault: false,
+  });
+
+  // Track last alert dispatch timestamps to avoid toast spamming
+  const lastAlertTimes = useRef<Record<AlertCategory, number>>({
+    high_latency: 0,
+    high_error_rate: 0,
+    low_cache_hit: 0,
+    queue_saturation: 0,
+    chaos_fault: 0,
+  });
+
+  const handleDismissAlert = (id: string) => {
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleClearAllAlerts = () => {
+    setAlerts([]);
+  };
+
+  const handleToggleMuteCategory = (category: AlertCategory) => {
+    setMutedCategories((prev) => ({
+      ...prev,
+      [category]: !prev[category],
+    }));
+  };
+
+  const handleTriggerTestAlert = () => {
+    const testAlert: ToastAlert = {
+      id: `test-${Date.now()}`,
+      category: 'high_latency',
+      title: 'Simulated SLA Threshold Breach',
+      message: 'Service p95 latency peaked above configured threshold.',
+      severity: 'warning',
+      metricValue: 'p95: 238ms (Limit: 140ms)',
+      timestamp: new Date().toLocaleTimeString(),
+      createdAt: Date.now(),
+    };
+    setAlerts((prev) => [...prev.slice(-3), testAlert]);
+  };
+
   // Switch Blueprint handler
   const handleSelectBlueprint = (bpKey: string) => {
     const selected = BLUEPRINTS[bpKey] || BLUEPRINTS.RAG;
@@ -44,12 +109,38 @@ export default function App() {
     } else {
       setChaosActive(true);
       setChaosType('traffic_spike');
+      if (!mutedCategories.chaos_fault) {
+        const chaosAlert: ToastAlert = {
+          id: `chaos-${Date.now()}`,
+          category: 'chaos_fault',
+          title: 'Chaos Fault Injected',
+          message: 'Simulated 3.5x flash traffic spike injected into ingress queues.',
+          severity: 'critical',
+          metricValue: 'Spike: 350% Ingress QPS',
+          timestamp: new Date().toLocaleTimeString(),
+          createdAt: Date.now(),
+        };
+        setAlerts((prev) => [...prev.slice(-3), chaosAlert]);
+      }
     }
   };
 
   const handleSelectChaosType = (type: 'traffic_spike' | 'cache_flush' | 'db_outage' | 'network_jitter' | null) => {
     setChaosType(type);
     setChaosActive(!!type);
+    if (type && !mutedCategories.chaos_fault) {
+      const chaosAlert: ToastAlert = {
+        id: `chaos-${Date.now()}`,
+        category: 'chaos_fault',
+        title: 'Chaos Mode Active',
+        message: `Injected fault type: ${type.replace('_', ' ').toUpperCase()}`,
+        severity: 'critical',
+        metricValue: `Mode: ${type}`,
+        timestamp: new Date().toLocaleTimeString(),
+        createdAt: Date.now(),
+      };
+      setAlerts((prev) => [...prev.slice(-3), chaosAlert]);
+    }
   };
 
   const handleResetSimulation = () => {
@@ -84,7 +175,7 @@ export default function App() {
     }
   };
 
-  // Real-Time M/M/1 & M/M/k Queuing Simulation Loop
+  // Real-Time M/M/1 & M/M/k Queuing Simulation Loop + Threshold Monitoring
   useEffect(() => {
     const interval = setInterval(() => {
       let currentQps = trafficQps;
@@ -136,8 +227,93 @@ export default function App() {
       const queueDepth = Math.round(Math.max(1, queueWaitMs * (currentQps / 1000)));
       const cpuSaturation = Math.round(Math.min(99, utilization * 100));
 
+      const now = Date.now();
+      const timeStr = new Date().toLocaleTimeString();
+      const newAlerts: ToastAlert[] = [];
+
+      // Threshold Checking (with 8-second throttle per category)
+      // 1. High Latency Check
+      if (
+        p95Latency > thresholds.maxLatencyMs &&
+        !mutedCategories.high_latency &&
+        now - lastAlertTimes.current.high_latency > 8000
+      ) {
+        lastAlertTimes.current.high_latency = now;
+        newAlerts.push({
+          id: `lat-${now}`,
+          category: 'high_latency',
+          title: 'High Latency SLA Warning',
+          message: `p95 response latency exceeded maximum configured SLA threshold.`,
+          severity: p95Latency > thresholds.maxLatencyMs * 2 ? 'critical' : 'warning',
+          metricValue: `p95: ${p95Latency}ms (Limit: ${thresholds.maxLatencyMs}ms)`,
+          timestamp: timeStr,
+          createdAt: now,
+        });
+      }
+
+      // 2. High 5xx Error Rate Check
+      if (
+        errorRate > thresholds.maxErrorRate &&
+        !mutedCategories.high_error_rate &&
+        now - lastAlertTimes.current.high_error_rate > 8000
+      ) {
+        lastAlertTimes.current.high_error_rate = now;
+        newAlerts.push({
+          id: `err-${now}`,
+          category: 'high_error_rate',
+          title: '5xx Error Rate Surge',
+          message: `HTTP 5xx rate exceeded acceptable production error budget.`,
+          severity: 'critical',
+          metricValue: `5xx: ${errorRate}% (Limit: ${thresholds.maxErrorRate}%)`,
+          timestamp: timeStr,
+          createdAt: now,
+        });
+      }
+
+      // 3. Cache Hit Degradation Check
+      if (
+        cacheHitRatio < thresholds.minCacheHitRatio &&
+        !mutedCategories.low_cache_hit &&
+        now - lastAlertTimes.current.low_cache_hit > 8000
+      ) {
+        lastAlertTimes.current.low_cache_hit = now;
+        newAlerts.push({
+          id: `cache-${now}`,
+          category: 'low_cache_hit',
+          title: 'Cache Hit Ratio Degradation',
+          message: `Redis cache hit ratio dropped below operational minimum.`,
+          severity: 'warning',
+          metricValue: `Hit: ${cacheHitRatio}% (Min: ${thresholds.minCacheHitRatio}%)`,
+          timestamp: timeStr,
+          createdAt: now,
+        });
+      }
+
+      // 4. Queue Saturation Check
+      if (
+        queueDepth > thresholds.maxQueueDepth &&
+        !mutedCategories.queue_saturation &&
+        now - lastAlertTimes.current.queue_saturation > 8000
+      ) {
+        lastAlertTimes.current.queue_saturation = now;
+        newAlerts.push({
+          id: `queue-${now}`,
+          category: 'queue_saturation',
+          title: 'Ingress Queue Saturation',
+          message: `Message backlog depth spiked past buffer threshold.`,
+          severity: 'warning',
+          metricValue: `Depth: ${queueDepth} msgs (Max: ${thresholds.maxQueueDepth})`,
+          timestamp: timeStr,
+          createdAt: now,
+        });
+      }
+
+      if (newAlerts.length > 0) {
+        setAlerts((prev) => [...prev.slice(-3), ...newAlerts]);
+      }
+
       const newMetric: TelemetryMetric = {
-        timestamp: new Date().toLocaleTimeString(),
+        timestamp: timeStr,
         qps: Math.round(currentQps),
         p50Latency,
         p95Latency,
@@ -152,10 +328,36 @@ export default function App() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [trafficQps, workerCount, chaosActive, chaosType]);
+  }, [trafficQps, workerCount, chaosActive, chaosType, thresholds, mutedCategories]);
+
+  // Auto-dismiss alerts after 7 seconds
+  useEffect(() => {
+    if (alerts.length === 0) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setAlerts((prev) => prev.filter((a) => now - a.createdAt < 7000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [alerts.length]);
+
+  const mutedCount = Object.values(mutedCategories).filter(Boolean).length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-blue-500 selection:text-white">
+      {/* Toast Notification System & Modal Settings */}
+      <ToastNotificationSystem
+        alerts={alerts}
+        onDismissAlert={handleDismissAlert}
+        onClearAllAlerts={handleClearAllAlerts}
+        mutedCategories={mutedCategories}
+        onToggleMuteCategory={handleToggleMuteCategory}
+        thresholds={thresholds}
+        onUpdateThresholds={setThresholds}
+        isSettingsOpen={isAlertSettingsOpen}
+        setIsSettingsOpen={setIsAlertSettingsOpen}
+        onTriggerTestAlert={handleTriggerTestAlert}
+      />
+
       {/* Top Application Header */}
       <Header
         activeBlueprint={activeBlueprint}
@@ -166,6 +368,9 @@ export default function App() {
         onToggleChaos={handleToggleChaos}
         onTriggerAudit={handleTriggerAudit}
         isAuditing={isAuditing}
+        alertCount={alerts.length}
+        mutedCount={mutedCount}
+        onOpenAlertSettings={() => setIsAlertSettingsOpen(true)}
       />
 
       {/* Main Container */}
@@ -238,3 +443,4 @@ export default function App() {
     </div>
   );
 }
+
